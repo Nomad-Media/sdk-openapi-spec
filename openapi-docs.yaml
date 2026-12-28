@@ -1,7 +1,7 @@
 openapi: 3.0.0
 info:
     title: Nomad Client SDK
-    version: 2026.9.2
+    version: 2026.12.0
 servers:
     - url: serviceApiUrl
 
@@ -337,6 +337,12 @@ paths:
                                 useHlsSegmentBasedClipping:
                                     type: boolean
                                     description: When true, requests the HLS manifest-rewrite clipping path (trims and re-references existing HLS segments) instead of a full MediaConvert transcode. The server must also have this feature enabled for the tenant; if it is not, the request silently falls back to the standard MediaConvert clip.
+                                forceAudioOnly:
+                                    type: boolean
+                                    description: Whether to create an audio-only clip. When omitted, the clip is audio-only if the source has no video
+                                audioOutputFormat:
+                                    type: string
+                                    description: 'File format of an audio-only clip: "m4a", "aac", "mp3", "wav" or "flac". Ignored for video clips'
                             required:
                                 - assetId
                                 - startTimeCode
@@ -1676,6 +1682,9 @@ paths:
                                 availableEndDateSpecified:
                                     type: boolean
                                     description: Whether to apply AVAILABLE_END_DATE. Defaults to true when an end date is provided
+                                forceWatermarkMedia:
+                                    type: string
+                                    description: 'Whether restricted callers get watermarked media: "ForceWatermark", "DoNotForceWatermark" or "InheritParent". When omitted, the setting is unchanged'
                             required:
                                 - assetId
             responses:
@@ -1754,6 +1763,9 @@ paths:
                                 languageId:
                                     type: string
                                     description: The ID of the target language
+                                rebuildSubtitles:
+                                    type: boolean
+                                    description: Whether to delete the AI-generated transcripts, subtitles and translations and rebuild them in the new language. User-uploaded subtitles are kept
                             required:
                                 - assetId
                                 - languageId
@@ -1974,7 +1986,7 @@ paths:
                             properties:
                                 direction:
                                     type: string
-                                    description: 'Which side to include: "Upload", "Download", or "All". Defaults to both'
+                                    description: 'Which side to include: "Upload", "Download", "Import" (administrators only) or "All". Defaults to uploads and downloads'
                                 statuses:
                                     type: array
                                     items:
@@ -1995,6 +2007,14 @@ paths:
                                 sortDescending:
                                     type: boolean
                                     description: Whether to sort `SORT_BY` descending. Defaults to ascending
+                                projectId:
+                                    type: string
+                                    description: 'Imports only: the source project to list. When omitted, every project is listed'
+                                stages:
+                                    type: array
+                                    items:
+                                        type: string
+                                    description: 'Imports only: the import stages to include, e.g. "Imported", "Verified" or "ImportFailed". When omitted, all are included'
             responses:
                 '200':
                     description: Success
@@ -2006,6 +2026,8 @@ paths:
                     description: Bad Request
                 '401':
                     description: The caller is not authenticated
+                '403':
+                    description: Imports were requested by a caller who is not an administrator
 
     /getTransfersSummary:
         get:
@@ -2083,6 +2105,68 @@ paths:
                     description: Bad Request
                 '401':
                     description: The caller is not authenticated
+
+    /getImportsSummary:
+        get:
+            summary: Report what external imports have done, per source project
+            operationId: getImportsSummary
+            description: 'For each source project, returns how many files are at each stage, how many were transferred and their size, and how many are outstanding, failed or deleted from the source. List the files with `getTransfers()` and the direction "Import".'
+            tags:
+                - Asset Queue
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                projectId:
+                                    type: string
+                                    description: Source project to report on. When omitted, every project is reported
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: Bad Request
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+
+    /getImport:
+        get:
+            summary: Fetch one file of an external import
+            operationId: getImport
+            description: Retrieves a single import transfer by its identifier.
+            tags:
+                - Asset Queue
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                importId:
+                                    type: string
+                                    description: The unique identifier of the import transfer
+                            required:
+                                - importId
+            responses:
+                '200':
+                    description: Success
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Transfer'
+                '400':
+                    description: Bad Request
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+                '404':
+                    description: No such transfer
 
     /getTransfer:
         get:
@@ -2731,6 +2815,14 @@ paths:
                                     items:
                                         type: object
                                     description: Specific text fields to search within
+                                filterGroups:
+                                    type: array
+                                    items:
+                                        type: object
+                                    description: Groups of filters, each with its own `binder`, `filters`, child `groups` and optional `nestedPath`. Every group is combined with the rest of the query using AND
+                                includePublishedCopies:
+                                    type: boolean
+                                    description: Whether to also search the published copies of every destination
             responses:
                 '200':
                     description: Success
@@ -3013,6 +3105,9 @@ paths:
                                 isRevision:
                                     type: boolean
                                     description: Whether to retrieve a revision version
+                                languageId:
+                                    type: string
+                                    description: Language ID of the version to retrieve. Ignored for revisions
                             required:
                                 - contentId
                                 - contentDefinitionId
@@ -3679,7 +3774,7 @@ paths:
         post:
             summary: Create a processing job for an asset
             operationId: createJobId
-            description: Creates a new job record associated with the specified asset for external processing workflows. The job can include a callback URL and external identifier.
+            description: 'Creates a new job record associated with the specified asset for external processing workflows. The job can include a callback URL and external identifier. Deprecated: the 2026.12 API removed this endpoint, so the call fails with 404 there. Use `createJob()` to submit a processing job.'
             tags:
                 - Job
             requestBody:
@@ -5062,6 +5157,319 @@ paths:
                     description: The caller is not authenticated
                 '404':
                     description: The profile group was not found
+
+
+    # ── Media Publishing ──
+    /getMediaPublications:
+        get:
+            summary: List the publication history, newest first
+            operationId: getMediaPublications
+            description: Returns the publications of one destination, or of every destination, one page at a time.
+            tags:
+                - Media Publishing
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                destination:
+                                    type: string
+                                    description: Destination to list. When omitted, every destination is listed
+                                pageSize:
+                                    type: integer
+                                    description: Items per page. Defaults to 50, at most 500
+                                pageOffset:
+                                    type: integer
+                                    description: Zero-based page number. Defaults to 0
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: Bad Request
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+
+    /publishMedia:
+        post:
+            summary: Publish structure, content or both to a destination
+            operationId: publishMedia
+            description: Queues the publish job and returns its publication right away. Follow the job with `getMediaPublication()` until its status is no longer `Building`.
+            tags:
+                - Media Publishing
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                destination:
+                                    type: string
+                                    description: The destination to publish to
+                                classes:
+                                    type: array
+                                    items:
+                                        type: string
+                                    description: 'What to publish: "structure", "content" or both. Defaults to structure'
+                                source:
+                                    type: string
+                                    description: 'Where to publish from: "live" (default) or another destination to promote from'
+                                ids:
+                                    type: array
+                                    items:
+                                        type: string
+                                    description: Records to publish, with their language versions. When omitted or empty, every pending change is published
+                                note:
+                                    type: string
+                                    description: Free text for the publication history
+                                failOnMissingReferences:
+                                    type: boolean
+                                    description: Whether references the destination cannot read fail the publish. Defaults to false
+                            required:
+                                - destination
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: The request is not valid
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+                '409':
+                    description: A publication of the destination is already being built
+
+    /getPendingMediaPublication:
+        get:
+            summary: List the changes a publish would write to a destination
+            operationId: getPendingMediaPublication
+            description: 'Compares the source with the destination''s published copies and returns the new, changed and deleted records. Nothing is written.'
+            tags:
+                - Media Publishing
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                destination:
+                                    type: string
+                                    description: The destination to compare
+                                classes:
+                                    type: array
+                                    items:
+                                        type: string
+                                    description: 'What to compare: "structure", "content" or both. Defaults to everything the destination publishes'
+                                source:
+                                    type: string
+                                    description: 'What to compare with: "live" (default) or another destination'
+                            required:
+                                - destination
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: The destination, source or a class is not valid
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+
+    /getMediaPublicationDestinations:
+        get:
+            summary: List the configured publication destinations
+            operationId: getMediaPublicationDestinations
+            description: Returns every destination with its settings and its latest structure and content publications.
+            tags:
+                - Media Publishing
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: Bad Request
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+
+    /getMediaPublication:
+        get:
+            summary: Retrieve a publication with its status, counts and report
+            operationId: getMediaPublication
+            description: The status is one of `Building`, `Live`, `Superseded`, `Failed` or `RolledBack`. A failed publication says why.
+            tags:
+                - Media Publishing
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                publicationId:
+                                    type: string
+                                    description: The unique identifier of the publication
+                            required:
+                                - publicationId
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: Bad Request
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+                '404':
+                    description: The publication does not exist
+
+    /rollbackMediaPublication:
+        post:
+            summary: Roll back the latest live publication of a destination
+            operationId: rollbackMediaPublication
+            description: 'Queues a job that restores the publication''s snapshot and makes the previous publication current again. Rolling back again walks further back, as far as snapshots are kept.'
+            tags:
+                - Media Publishing
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                publicationId:
+                                    type: string
+                                    description: 'The unique identifier of the destination''s latest live publication'
+                            required:
+                                - publicationId
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: Bad Request
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+                '404':
+                    description: The publication does not exist
+                '409':
+                    description: The publication cannot be rolled back
+
+    /repairMediaPublication:
+        post:
+            summary: Rebuild every published copy of a destination from its source
+            operationId: repairMediaPublication
+            description: Queues a publish that rewrites every copy, whether or not it changed, and deletes copies whose source is gone.
+            tags:
+                - Media Publishing
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                destination:
+                                    type: string
+                                    description: The destination to repair
+                            required:
+                                - destination
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: The destination does not exist
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+                '409':
+                    description: A publication of the destination is already being built
+
+    /convertCuratedListSearchIds:
+        post:
+            summary: Convert the legacy search IDs of featured groups to curated lists
+            operationId: convertCuratedListSearchIds
+            description: 'Queues a job that creates a rule-based curated list for each featured group whose search ID points to a media group or content definition. Groups it cannot convert are reported in the job''s log.'
+            tags:
+                - Media Publishing
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                dryRun:
+                                    type: boolean
+                                    description: Whether to only report what would change. The server defaults to true; pass false to apply the changes
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: Bad Request
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+
+    /previewCuratedList:
+        post:
+            summary: Preview the first results of a curated list while it is being edited
+            operationId: previewCuratedList
+            description: Any rule, mode or order that is passed replaces the saved value, so unsaved changes can be checked first. A list that is not saved yet can be previewed when a rule is passed.
+            tags:
+                - Media Publishing
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                curatedListId:
+                                    type: string
+                                    description: The unique identifier of the curated list
+                                rule:
+                                    type: object
+                                    description: 'Unsaved rule: a group with `operator` ("and" or "or") and `conditions`, where each condition has `field`, `op` and `values`'
+                                listMode:
+                                    type: string
+                                    description: 'Unsaved list mode: "Manual", "Rule" or "Mixed"'
+                                orderBy:
+                                    type: string
+                                    description: Unsaved field to order the rule results by
+                                orderByDescending:
+                                    type: boolean
+                                    description: Unsaved sort direction of the rule results
+                                maxResults:
+                                    type: integer
+                                    description: How many results to return. Defaults to 20, at most 100
+                                languageId:
+                                    type: string
+                                    description: 'Language ID to read the results in. Defaults to the site''s default language'
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to preview the list for
+                            required:
+                                - curatedListId
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: The rule is not valid
+                '401':
+                    description: The caller is not authenticated
+                '403':
+                    description: The caller is not an administrator
+                '404':
+                    description: The list does not exist and no rule was passed
 
 
     # ── Schedule ──
@@ -7711,6 +8119,9 @@ paths:
                                 properties:
                                     type: object
                                     description: Optional custom properties to store on the guest account
+                                invitationToken:
+                                    type: string
+                                    description: The single-use token from the invitation email link. The API requires it to complete a guest registration
                             required:
                                 - email
                                 - firstName
@@ -7893,6 +8304,19 @@ paths:
             description: Gets the default portal site configuration used when no specific configuration ID is provided.
             tags:
                 - Media
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
             responses:
                 '200':
                     description: Success
@@ -7918,6 +8342,15 @@ paths:
                                 dynamicContentRecordId:
                                     type: string
                                     description: The unique identifier of the dynamic content
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to filter by. When omitted, nothing is filtered by territory
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
                             required:
                                 - dynamicContentRecordId
             responses:
@@ -7937,6 +8370,22 @@ paths:
             description: Gets the list of all dynamic content configurations available for the portal front-end.
             tags:
                 - Media
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to filter by. When omitted, nothing is filtered by territory
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
             responses:
                 '200':
                     description: Success
@@ -7970,6 +8419,12 @@ paths:
                                 languageId:
                                     type: string
                                     description: Optional language ID to localize the response
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to filter by. When omitted, nothing is filtered by territory
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
                             required:
                                 - mediaGroupId
             responses:
@@ -7999,6 +8454,15 @@ paths:
                                 mediaItemId:
                                     type: string
                                     description: The unique identifier of the media item
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to filter by. When omitted, nothing is filtered by territory
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
                             required:
                                 - mediaItemId
             responses:
@@ -8018,6 +8482,19 @@ paths:
             description: Gets all content items owned by or assigned to the currently authenticated user.
             tags:
                 - Media
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
             responses:
                 '200':
                     description: Success
@@ -8048,6 +8525,15 @@ paths:
                                     items:
                                         type: string
                                     description: Optional array of content IDs to filter results
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to filter by. When omitted, nothing is filtered by territory
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
                             required:
                                 - groupId
             responses:
@@ -8077,6 +8563,12 @@ paths:
                                 siteConfigRecordId:
                                     type: string
                                     description: The unique identifier of the site configuration
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
                             required:
                                 - siteConfigRecordId
             responses:
@@ -8088,6 +8580,191 @@ paths:
                     description: The caller is not authenticated
                 '404':
                     description: The site configuration was not found
+
+    /getMediaLayout:
+        get:
+            summary: Retrieve the layout of a media group page, without its items
+            operationId: getMediaLayout
+            description: Returns the menu items, dynamic content and every featured group of the page. Items and heroes are not included; read them with `getMediaData()`. Every featured group is listed, including ones that may turn out empty.
+            tags:
+                - Media
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                fullSlugOrId:
+                                    type: string
+                                    description: A media group (or featured group) ID, or a slug that resolves to one
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to filter by. When omitted, nothing is filtered by territory
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
+                            required:
+                                - fullSlugOrId
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: The destination or another parameter is not valid
+                '401':
+                    description: A Preview destination or `live` was requested without signing in
+                '403':
+                    description: The user does not have the Media Preview role
+                '404':
+                    description: The ID or slug was not found or is not a media group
+
+    /getMediaData:
+        get:
+            summary: Retrieve the items of a media group page, paged per featured group
+            operationId: getMediaData
+            description: Returns the items of every featured group of the page plus the heroes, or of one group when a group ID is passed. Personalized groups return no items here; read them with `getMyGroup()`. `totalIsApproximate` is true for large totals.
+            tags:
+                - Media
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                fullSlugOrId:
+                                    type: string
+                                    description: A media group (or featured group) ID, or a slug that resolves to one
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to filter by. When omitted, nothing is filtered by territory
+                                groupId:
+                                    type: string
+                                    description: Featured group ID from the layout. When omitted, every group and the heroes are returned
+                                pageSize:
+                                    type: integer
+                                    description: Items per page. Defaults to 50; the server caps it (100 by default)
+                                pageOffset:
+                                    type: integer
+                                    description: Zero-based page number. Defaults to 0
+                                filterIds:
+                                    type: array
+                                    items:
+                                        type: string
+                                    description: IDs that every returned item must reference
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
+                            required:
+                                - fullSlugOrId
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: The destination or another parameter is not valid
+                '401':
+                    description: A Preview destination or `live` was requested without signing in
+                '403':
+                    description: The user does not have the Media Preview role
+                '404':
+                    description: The ID or slug was not found, or the group is not on the page
+
+    /getMediaList:
+        get:
+            summary: Retrieve the items of a curated list, one page at a time
+            operationId: getMediaList
+            description: 'Returns the items of a curated list in list order, for a "see all" page or a client that reads list by list. `totalIsApproximate` is true for large totals.'
+            tags:
+                - Media
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                fullSlugOrId:
+                                    type: string
+                                    description: A curated list ID or slug
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to filter by. When omitted, nothing is filtered by territory
+                                pageSize:
+                                    type: integer
+                                    description: Items per page. Defaults to 50; the server caps it (100 by default)
+                                pageOffset:
+                                    type: integer
+                                    description: Zero-based page number. Defaults to 0
+                                filterIds:
+                                    type: array
+                                    items:
+                                        type: string
+                                    description: IDs that every returned item must reference
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
+                            required:
+                                - fullSlugOrId
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: The destination or another parameter is not valid
+                '401':
+                    description: A Preview destination or `live` was requested without signing in
+                '403':
+                    description: The user does not have the Media Preview role
+                '404':
+                    description: The list was not found, is disabled, or is not meant for the territory
+
+    /getMediaViewerCountry:
+        get:
+            summary: Retrieve the country the request comes from
+            operationId: getMediaViewerCountry
+            description: Returns the ISO 3166-1 alpha-2 country code of the caller, so a client can pick a territory. The result is null when the country is unknown.
+            tags:
+                - Media
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: Bad Request
+
+    /getCurrentMediaPublication:
+        get:
+            summary: Retrieve the last publish of a destination
+            operationId: getCurrentMediaPublication
+            description: Returns the destination, its publication sequence and when its structure and content were last published. The result is null when publishing is off or nothing has been published to the destination.
+            tags:
+                - Media
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                destination:
+                                    type: string
+                                    description: 'Publication destination. Defaults to the site''s default destination'
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: The destination does not exist
+                '401':
+                    description: A Preview destination was requested without signing in
+                '403':
+                    description: The user does not have the Media Preview role
 
     /mediaSearch:
         post:
@@ -8122,6 +8799,21 @@ paths:
                                 size:
                                     type: integer
                                     description: The number of results per page (defaults to 100)
+                                languageId:
+                                    type: string
+                                    description: 'Language ID to search and return. Defaults to the site''s default language'
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to filter by. When omitted, nothing is filtered by territory
+                                performerId:
+                                    type: string
+                                    description: Performer ID that every result must credit
+                                roleId:
+                                    type: string
+                                    description: Role ID the performer must have in that credit. Only used with a performer ID
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
                             required:
                                 - query
             responses:
