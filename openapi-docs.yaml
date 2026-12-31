@@ -1,7 +1,7 @@
 openapi: 3.0.0
 info:
     title: Nomad Client SDK
-    version: 2026.12.0
+    version: 2026.12.1
 servers:
     - url: serviceApiUrl
 
@@ -8475,6 +8475,46 @@ paths:
                 '404':
                     description: The media item was not found
 
+    /getMediaItemByExternalId:
+        get:
+            summary: Retrieve a title by its ID in another system, for example your own content ID
+            operationId: getMediaItemByExternalId
+            description: Returns the same details as getMediaItem() for the series, season, episode or video with that external ID. The whole ID must match, ignoring case. To read several titles at once, pass external IDs to mediaSearch().
+            tags:
+                - Media
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            properties:
+                                externalId:
+                                    type: string
+                                    description: 'The title''s ID in the other system'
+                                languageId:
+                                    type: string
+                                    description: 'Language ID of the response. Defaults to the site''s default language'
+                                territoryId:
+                                    type: string
+                                    description: Territory ID to filter by. When omitted, nothing is filtered by territory
+                                destination:
+                                    type: string
+                                    description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
+                            required:
+                                - externalId
+            responses:
+                '200':
+                    description: Success
+                '400':
+                    description: Bad Request
+                '401':
+                    description: The caller is not authenticated
+                '404':
+                    description: No title has the external ID, or it is not available in the territory
+                '409':
+                    description: More than one title has the external ID
+
     /getMyContent:
         get:
             summary: 'Retrieve the authenticated user''s personal content'
@@ -8814,6 +8854,11 @@ paths:
                                 destination:
                                     type: string
                                     description: 'Publication destination to read, e.g. "staging". Defaults to the site''s default destination'
+                                externalIds:
+                                    type: array
+                                    items:
+                                        type: string
+                                    description: Only return the series, seasons, episodes and videos with one of these IDs from another system
                             required:
                                 - query
             responses:

@@ -10,7 +10,7 @@ This repository contains the OpenAPI 3.0.0 spec for the Nomad Media **client SDK
 
 | File | Description |
 |------|-------------|
-| `openapi-docs.yaml` | The SDK spec — version `2026.12.0`, 268 operations across 33 tags. **Generated — do not edit by hand.** |
+| `openapi-docs.yaml` | The SDK spec — version `2026.12.1`, 269 operations across 33 tags. **Generated — do not edit by hand.** |
 
 The spec is generated from the [`sdk-javascript`](https://github.com/Nomad-Media/sdk-javascript) repository. See its [Developer Workflow](https://github.com/Nomad-Media/sdk-javascript#developer-workflow) section for generation instructions.
 
